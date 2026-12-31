@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fantasy Roto Leaderboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
+    .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; cursor: pointer; }
+    button:hover { background: #334155; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #1e293b; text-align: right; }
+    th:nth-child(1), td:nth-child(1), th:nth-child(2), td:nth-child(2) { text-align: left; }
+    th { cursor: pointer; position: sticky; top: 0; background: #1e293b; user-select: none; }
+    th.active::after { content: " ▾"; opacity: 0.8; }
+    th.active.asc::after { content: " ▴"; }
+    .muted { color: #94a3b8; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <h2 style="margin:0;">Fantasy Roto Scores</h2>
+    <button id="refreshBtn">Refresh from Sheets</button>
+    <span id="status" class="muted">Loading…</span>
+  </div>
+  <table id="tbl"><thead></thead><tbody></tbody></table>
+
+  <script>
+    // Replace with File > Share > Publish to web -> per_game -> CSV
+    const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8cSB7ana6lOBeT3l2fHrb22QSQSmTG6M_tNPAuOfeYzWYo7dXmnxPkbfCrVm8TRUF9IlLTLk5yaD1/pubhtml";
+    const CATS = ["FG%", "FT%", "3PTM", "AST", "PTS", "REB", "ST", "BLK", "TO"];
+    const COLS = ["Rank", "Team", "Total", ...CATS, "GP"];
+
+    let rows = [];
+    let sortKey = "Total";
+    let sortAsc = false;
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/).map(l =>
+        l.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(v => v.replace(/^"|"$/g, "").trim())
+      );
+      const headers = lines[0];
+      return lines.slice(1).filter(r => r.length >= 12 && r[1]).map(r => {
+        const obj = {};
+        headers.forEach((h, i) => obj[h.replace(/^#\s*/, "")] = r[i]);
+        return {
+          Team: obj["Team Name"] || r[1],
+          GP: +r[2], "FG%": +r[3], "FT%": +r[4], "3PTM": +r[5],
+          AST: +r[6], PTS: +r[7], REB: +r[8], ST: +r[9], BLK: +r[10], TO: +r[11]
+        };
+      });
+    }
+
+    function computeRoto(teams) {
+      const scores = teams.map(t => ({ ...t, Total: 0 }));
+      for (const cat of CATS) {
+        const asc = cat === "TO"; // lower TO is better
+        const sorted = [...teams].map((t, idx) => ({ idx, val: t[cat] }))
+          .sort((a, b) => asc ? a.val - b.val : b.val - a.val);
+        sorted.forEach((item, rankIdx) => {
+          const pts = Math.max(1, 9 - rankIdx); // 1st -> 9, 9th -> 1
+          scores[item.idx][cat] = pts;
+          scores[item.idx].Total += pts;
+        });
+      }
+      return scores;
+    }
+
+    function render() {
+      const sorted = [...rows].sort((a, b) => {
+        if (a[sortKey] === b[sortKey]) return a.Team.localeCompare(b.Team);
+        return sortAsc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey];
+      });
+
+      const thead = document.querySelector("#tbl thead");
+      thead.innerHTML = "<tr>" + COLS.map(c => {
+        const active = c === sortKey ? "active" : "";
+        const dir = c === sortKey && sortAsc ? "asc" : "";
+        return `<th class="${active} ${dir}" data-col="${c}">${c}</th>`;
+      }).join("") + "</tr>";
+
+      thead.querySelectorAll("th").forEach(th => {
+        th.onclick = () => {
+          const col = th.dataset.col;
+          if (col === "Rank") return;
+          if (sortKey === col) sortAsc = !sortAsc;
+          else { sortKey = col; sortAsc = col === "TO"; }
+          render();
+        };
+      });
+
+      const tbody = document.querySelector("#tbl tbody");
+      tbody.innerHTML = sorted.map((r, i) => "<tr>" + COLS.map(c =>
+        `<td>${c === "Rank" ? i + 1 : r[c]}</td>`
+      ).join("") + "</tr>").join("");
+    }
+
+    async function load() {
+      document.getElementById("status").textContent = "Syncing…";
+      const sep = CSV_URL.includes("?") ? "&" : "?";
+      const res = await fetch(`${CSV_URL}${sep}_=${Date.now()}`);
+      const text = await res.text();
+      rows = computeRoto(parseCSV(text));
+      render();
+      document.getElementById("status").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    }
+
+    document.getElementById("refreshBtn").onclick = load;
+    load();
+  </script>
+</body>
+</html>
