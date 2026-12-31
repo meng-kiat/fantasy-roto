@@ -125,11 +125,10 @@
       const thead = table.querySelector("thead");
       const tbody = table.querySelector("tbody");
 
-      thead.innerHTML = "<tr>" + cols.map(c => {
-        const active = c === st.key ? "active" : "";
-        const dir = c === st.key && st.asc ? "asc" : "";
-        return `<th class="${active} ${dir}" data-col="${c}">${c}</th>`;
-      }).join("") + "</tr>";
+    tbody.innerHTML = sorted.map((r, i) => "<tr>" + cols.map(c => {
+        const val = c === "Rank" ? i + 1 : formatCell(c, r[c], { isRoto });
+        return `<td>${val}</td>`;
+    }).join("") + "</tr>").join("");
 
       thead.querySelectorAll("th").forEach(th => {
         th.onclick = () => {
@@ -148,9 +147,9 @@
     }
 
     function renderAll() {
-      renderTable("rotoTbl", ROTO_COLS, computeRoto(rawRows), state.roto);
-      renderTable("perGameTbl", STAT_COLS, rawRows, state.perGame);
-      renderTable("totalsTbl", STAT_COLS, computeTotals(rawRows), state.totals);
+    renderTable("rotoTbl", ROTO_COLS, computeRoto(rawRows), state.roto, { isRoto: true });
+    renderTable("perGameTbl", STAT_COLS, rawRows, state.perGame);
+    renderTable("totalsTbl", STAT_COLS, computeTotals(rawRows), state.totals);
     }
 
     async function load() {
