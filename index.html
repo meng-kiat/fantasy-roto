@@ -7,9 +7,11 @@
   <style>
     body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
     .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+    h2 { margin: 0; }
+    h3 { margin: 28px 0 10px; }
     button { padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; cursor: pointer; }
     button:hover { background: #334155; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 16px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid #1e293b; text-align: right; }
     th:nth-child(1), td:nth-child(1), th:nth-child(2), td:nth-child(2) { text-align: left; }
     th { cursor: pointer; position: sticky; top: 0; background: #1e293b; user-select: none; }
@@ -20,33 +22,43 @@
 </head>
 <body>
   <div class="bar">
-    <h2 style="margin:0;">Fantasy Roto Scores</h2>
+    <h2>Fantasy Roto Scores</h2>
     <button id="refreshBtn">Refresh from Sheets</button>
     <span id="status" class="muted">Loading…</span>
   </div>
-  <table id="tbl"><thead></thead><tbody></tbody></table>
+  <table id="rotoTbl"><thead></thead><tbody></tbody></table>
+
+  <h3>Per-Game Stats</h3>
+  <table id="perGameTbl"><thead></thead><tbody></tbody></table>
+
+  <h3>Totals (Estimated from GP)</h3>
+  <table id="totalsTbl"><thead></thead><tbody></tbody></table>
 
   <script>
-    // Replace with File > Share > Publish to web -> per_game -> CSV
     const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR8cSB7ana6lOBeT3l2fHrb22QSQSmTG6M_tNPAuOfeYzWYo7dXmnxPkbfCrVm8TRUF9IlLTLk5yaD1/pub?gid=1371543253&single=true&output=csv";
     const CATS = ["FG%", "FT%", "3PTM", "PTS", "REB", "AST", "ST", "BLK", "TO"];
-    const COLS = ["Rank", "Team", "Total", ...CATS, "GP"];
+    const ROTO_COLS = ["Rank", "Team", "Total", ...CATS, "GP"];
+    const STAT_COLS = ["Rank", "Team", "GP", ...CATS];
 
-    let rows = [];
-    let sortKey = "Total";
-    let sortAsc = false;
+    const state = {
+      roto: { key: "Total", asc: false },
+      perGame: { key: "PTS", asc: false },
+      totals: { key: "PTS", asc: false }
+    };
+
+    let rawRows = [];
 
     function parseCSV(text) {
-    if (/^\s*<!doctype html|<html/i.test(text)) {
+      if (/^\s*<!doctype html|<html/i.test(text)) {
         throw new Error("Expected CSV, got HTML — check Publish to web format.");
-    }
-    const lines = text.trim().split(/\r?\n/).map(l =>
+      }
+      const lines = text.trim().split(/\r?\n/).map(l =>
         l.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(v => v.replace(/^"|"$/g, "").trim())
-    );
-    const headers = lines[0].map(h => h.replace(/^#\s*/, "").trim());
-    const idx = name => headers.indexOf(name);
+      );
+      const headers = lines[0].map(h => h.replace(/^#\s*/, "").trim());
+      const idx = name => headers.indexOf(name);
 
-    return lines.slice(1).filter(r => r[idx("Team Name")]).map(r => ({
+      return lines.slice(1).filter(r => r[idx("Team Name")]).map(r => ({
         Team: r[idx("Team Name")],
         GP: +r[idx("GP")],
         "FG%": +r[idx("FG%")],
@@ -58,17 +70,18 @@
         ST: +r[idx("ST")],
         BLK: +r[idx("BLK")],
         TO: +r[idx("TO")]
-    }));
+      }));
     }
 
     function computeRoto(teams) {
-      const scores = teams.map(t => ({ ...t, Total: 0 }));
+      const scores = teams.map(t => ({ Team: t.Team, GP: t.GP, Total: 0 }));
       for (const cat of CATS) {
-        const asc = cat === "TO"; // lower TO is better
-        const sorted = [...teams].map((t, idx) => ({ idx, val: t[cat] }))
+        const asc = cat === "TO";
+        const sorted = [...teams]
+          .map((t, idx) => ({ idx, val: t[cat] }))
           .sort((a, b) => asc ? a.val - b.val : b.val - a.val);
         sorted.forEach((item, rankIdx) => {
-          const pts = Math.max(1, 9 - rankIdx); // 1st -> 9, 9th -> 1
+          const pts = Math.max(1, 9 - rankIdx);
           scores[item.idx][cat] = pts;
           scores[item.idx].Total += pts;
         });
@@ -76,33 +89,64 @@
       return scores;
     }
 
-    function render() {
+    function computeTotals(teams) {
+      return teams.map(t => ({
+        Team: t.Team,
+        GP: t.GP,
+        "FG%": t["FG%"],
+        "FT%": t["FT%"],
+        "3PTM": t["3PTM"] * t.GP,
+        PTS: t.PTS * t.GP,
+        REB: t.REB * t.GP,
+        AST: t.AST * t.GP,
+        ST: t.ST * t.GP,
+        BLK: t.BLK * t.GP,
+        TO: t.TO * t.GP
+      }));
+    }
+
+    function formatCell(col, val) {
+      if (col === "FG%" || col === "FT%") return (val * 100).toFixed(1) + "%";
+      if (typeof val === "number" && !Number.isInteger(val)) return val.toFixed(2);
+      return val;
+    }
+
+    function renderTable(tableId, cols, rows, st, numericOnlyCols = new Set(["Rank"])) {
       const sorted = [...rows].sort((a, b) => {
-        if (a[sortKey] === b[sortKey]) return a.Team.localeCompare(b.Team);
-        return sortAsc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey];
+        if (a[st.key] === b[st.key]) return a.Team.localeCompare(b.Team);
+        return st.asc ? a[st.key] - b[st.key] : b[st.key] - a[st.key];
       });
 
-      const thead = document.querySelector("#tbl thead");
-      thead.innerHTML = "<tr>" + COLS.map(c => {
-        const active = c === sortKey ? "active" : "";
-        const dir = c === sortKey && sortAsc ? "asc" : "";
+      const table = document.getElementById(tableId);
+      const thead = table.querySelector("thead");
+      const tbody = table.querySelector("tbody");
+
+      thead.innerHTML = "<tr>" + cols.map(c => {
+        const active = c === st.key ? "active" : "";
+        const dir = c === st.key && st.asc ? "asc" : "";
         return `<th class="${active} ${dir}" data-col="${c}">${c}</th>`;
       }).join("") + "</tr>";
 
       thead.querySelectorAll("th").forEach(th => {
         th.onclick = () => {
           const col = th.dataset.col;
-          if (col === "Rank") return;
-          if (sortKey === col) sortAsc = !sortAsc;
-          else { sortKey = col; sortAsc = col === "TO"; }
-          render();
+          if (numericOnlyCols.has(col)) return;
+          if (st.key === col) st.asc = !st.asc;
+          else { st.key = col; st.asc = col === "TO"; }
+          renderAll();
         };
       });
 
-      const tbody = document.querySelector("#tbl tbody");
-      tbody.innerHTML = sorted.map((r, i) => "<tr>" + COLS.map(c =>
-        `<td>${c === "Rank" ? i + 1 : r[c]}</td>`
-      ).join("") + "</tr>").join("");
+      tbody.innerHTML = sorted.map((r, i) => "<tr>" + cols.map(c => {
+        const val = c === "Rank" ? i + 1 : formatCell(c, r[c]);
+        return `<td>${val}</td>`;
+      }).join("") + "</tr>").join("");
+    }
+
+    function renderAll() {
+      renderTable("rotoTbl", ROTO_COLS, computeRoto(rawRows), state.roto);
+      renderTable("perGameTbl", STAT_COLS, rawRows, state.perGame);
+      renderTable("totalsTbl", STAT_COLS, computeTotals(rawRows), state.totals);
     }
 
     async function load() {
@@ -110,8 +154,8 @@
       const sep = CSV_URL.includes("?") ? "&" : "?";
       const res = await fetch(`${CSV_URL}${sep}_=${Date.now()}`);
       const text = await res.text();
-      rows = computeRoto(parseCSV(text));
-      render();
+      rawRows = parseCSV(text);
+      renderAll();
       document.getElementById("status").textContent = `Updated ${new Date().toLocaleTimeString()}`;
     }
 
