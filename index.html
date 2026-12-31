@@ -52,8 +52,8 @@
 
     function splitCSVLine(line) {
       return line
-        .split(/,(?=(?:(?:[^"]*"){2})*[^"]*\$)/)
-        .map(v => v.replace(/^"|"\$/g, "").trim());
+        .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+        .map(v => v.replace(/^"|"$/g, "").trim());
     }
 
     function parseCSV(text) {
@@ -70,13 +70,13 @@
         .map(splitCSVLine)
         .filter(r => {
           const team = idx("Team Name") >= 0 ? r[idx("Team Name")] : r[1];
-          return team && !/^rank\$/i.test(team);
+          return team && !/^rank$/i.test(team);
         })
         .map(r => {
           const num = (name, fallbackIdx) => {
             const i = idx(name);
             const raw = i >= 0 ? r[i] : r[fallbackIdx];
-            const cleaned = String(raw ?? "").replace(/%\$/, "").trim();
+            const cleaned = String(raw ?? "").replace(/%$/, "").trim();
             const n = Number(cleaned);
             return Number.isFinite(n) ? n : 0;
           };
