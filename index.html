@@ -37,19 +37,28 @@
     let sortAsc = false;
 
     function parseCSV(text) {
-      const lines = text.trim().split(/\r?\n/).map(l =>
+    if (/^\s*<!doctype html|<html/i.test(text)) {
+        throw new Error("Expected CSV, got HTML — check Publish to web format.");
+    }
+    const lines = text.trim().split(/\r?\n/).map(l =>
         l.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(v => v.replace(/^"|"$/g, "").trim())
-      );
-      const headers = lines[0];
-      return lines.slice(1).filter(r => r.length >= 12 && r[1]).map(r => {
-        const obj = {};
-        headers.forEach((h, i) => obj[h.replace(/^#\s*/, "")] = r[i]);
-        return {
-          Team: obj["Team Name"] || r[1],
-          GP: +r[2], "FG%": +r[3], "FT%": +r[4], "3PTM": +r[5],
-          AST: +r[6], PTS: +r[7], REB: +r[8], ST: +r[9], BLK: +r[10], TO: +r[11]
-        };
-      });
+    );
+    const headers = lines[0].map(h => h.replace(/^#\s*/, "").trim());
+    const idx = name => headers.indexOf(name);
+
+    return lines.slice(1).filter(r => r[idx("Team Name")]).map(r => ({
+        Team: r[idx("Team Name")],
+        GP: +r[idx("GP")],
+        "FG%": +r[idx("FG%")],
+        "FT%": +r[idx("FT%")],
+        "3PTM": +r[idx("3PTM")],
+        PTS: +r[idx("PTS")],
+        REB: +r[idx("REB")],
+        AST: +r[idx("AST")],
+        ST: +r[idx("ST")],
+        BLK: +r[idx("BLK")],
+        TO: +r[idx("TO")]
+    }));
     }
 
     function computeRoto(teams) {
