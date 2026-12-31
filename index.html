@@ -217,3 +217,13 @@
         renderAll();
         statusEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
       } catch (err) {
+        statusEl.className = "error";
+        statusEl.textContent = err.message || "Failed to load CSV.";
+      }
+    }
+
+    document.getElementById("refreshBtn").onclick = load;
+    load();
+  </script>
+</body>
+</html>
