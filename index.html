@@ -77,7 +77,7 @@
           const num = (name, fallbackIdx) => {
             const i = idx(name);
             const raw = i >= 0 ? r[i] : r[fallbackIdx];
-            const cleaned = String(raw ?? "").replace(/[%,\s]/g, "").trim();
+            const cleaned = String(raw ?? "").replace(/[%,*\s]/g, "").trim();
             const n = Number(cleaned);
             if (!Number.isFinite(n)) console.warn(`Invalid ${name} for ${r[teamIdx]}:`, raw);
             return Number.isFinite(n) ? n : 0;
